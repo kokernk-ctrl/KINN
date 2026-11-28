@@ -91,7 +91,10 @@ fn command_without_file_exits_two() {
 fn version_prints_version() {
     let out = kinn(&["version"]);
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), "kinn 0.3.0");
+    // P-035: the CLI constant is the single source of truth every host
+    // reports (kinc::VERSION); the wasm banner test freezes the same
+    // string, so they can never drift apart again.
+    assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), "kinn 0.4.0-dev");
 }
 
 #[test]
@@ -285,7 +288,12 @@ fn build_rejects_unknown_targets_and_lists_supported() {
 }
 
 #[test]
-fn build_on_a_console_program_explains_the_missing_website() {
+fn build_web_on_a_console_program_reports_the_honest_e3038_guard() {
+    // P-034: a console program (no `website`, no `app`) gets the
+    // positioned E3038 guard — coded, named after both buildable
+    // declarations, rendered like any compile diagnostic — and no
+    // files are generated. The pre-P-034 CLI printed an uncoded plain
+    // message; the FFI wording predated `app` builds.
     let dir = tempdir("nosite");
     let out = kinn(&[
         "build",
@@ -295,7 +303,46 @@ fn build_on_a_console_program_explains_the_missing_website() {
     ]);
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("declares no `website`"));
+    assert!(stderr.contains("error[E3038]"), "stderr: {}", stderr);
+    assert!(
+        stderr.contains("build web requires a `website` or `app` declaration"),
+        "stderr: {}",
+        stderr
+    );
+    // positioned (E3070 pattern) and hint-carrying
+    assert!(stderr.contains("-->"), "stderr: {}", stderr);
+    assert!(stderr.contains("hello.kin:1:1"), "stderr: {}", stderr);
+    assert!(stderr.contains("hint:"), "stderr: {}", stderr);
+    // never a leaked parser token and never the old uncoded message
+    assert!(!stderr.contains("E2001"), "stderr: {}", stderr);
+    assert!(!stderr.contains("declares no `website` and no `app`"), "stderr: {}", stderr);
+    // no files generated: the gate runs before any backend
+    assert!(!dir.join("index.html").exists(), "no dist may be generated");
+    assert!(std::fs::read_dir(&dir).unwrap().count() == 0, "the out dir stays empty");
+}
+
+#[test]
+fn build_android_on_a_console_program_reports_the_website_only_guard() {
+    // Android builds `website` programs only (apps are E3070), so its
+    // guard must not advertise `app` (P-034).
+    let dir = tempdir("nosite-android");
+    let out = kinn(&[
+        "build",
+        &format!("{}/hello.kin", EXAMPLES),
+        "--target",
+        "android",
+        "--out",
+        dir.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("error[E3038]"), "stderr: {}", stderr);
+    assert!(
+        stderr.contains("build android requires a `website` declaration"),
+        "stderr: {}",
+        stderr
+    );
+    assert!(!dir.join("settings.gradle.kts").exists(), "no Gradle project may be generated");
 }
 
 #[test]

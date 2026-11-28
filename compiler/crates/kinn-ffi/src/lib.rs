@@ -324,11 +324,40 @@ pub unsafe extern "C" fn kinn_check_text(src_ptr: *const u8, src_len: usize, ent
     })
 }
 
-/// The KINN version string (compile-time constant of this build).
+/// The KINN version, encoded as `0x00_MM_mm_pp` (major, minor,
+/// patch bytes). Derived from [`kinc::VERSION`] (P-035 single source
+/// of truth): the numeric form cannot carry the `-dev` pre-release
+/// tag, so hosts that can read strings should prefer
+/// [`kinn_version_string`]; both report the same constant.
 #[no_mangle]
 pub extern "C" fn kinn_version() -> u32 {
-    // 0x00_MM_mm_pp: major, minor, patch.
-    0x00_03_00_00
+    version_u32()
+}
+
+/// The full [`kinc::VERSION`] string (e.g. `"0.4.0-dev"`), packed in
+/// the standard result protocol (4 length bytes + a JSON-quoted UTF-8
+/// payload). Free with [`kinn_free`]. This is the version every
+/// banner must print (P-035): the CLI constant, the wasm/FFI compile
+/// banner and the Android bridge all report this exact string.
+///
+/// # Safety
+/// The result pointer must be released with [`kinn_free`] using the
+/// length stored in its first four bytes.
+#[no_mangle]
+pub extern "C" fn kinn_version_string() -> *mut u8 {
+    ffi_entry(|| json_str(kinc::VERSION))
+}
+
+/// `"0.4.0-dev"` → `0x00_04_00_00`: the leading `major.minor.patch`
+/// of [`kinc::VERSION`], any pre-release tag ignored (the string
+/// export carries it).
+fn version_u32() -> u32 {
+    let core = kinc::VERSION.split('-').next().unwrap_or(kinc::VERSION);
+    let mut parts = core.split('.');
+    let major = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    (major << 24) | (minor << 16) | ((patch & 0xff) << 8)
 }
 
 // ---------------------------------------------------------------------------
@@ -352,18 +381,6 @@ fn files_json(files: &[OutputFile]) -> String {
     }
     out.push(']');
     out
-}
-
-/// Synthetic diagnostic when a program has nothing to build for a
-/// target (documented code, same semantics as the CLI error).
-fn no_site_diagnostic() -> Diagnostic {
-    Diagnostic::error(
-        "E3038",
-        "this program declares no `website`; build targets generate website declarations",
-        1,
-        1,
-        0,
-    )
 }
 
 fn build_result_json(
@@ -394,7 +411,8 @@ fn build_result_json(
 ///
 /// JSON: `{"ok":bool,"site":str,"pages":n,"files":[{path,content}],
 /// "diagnostics":[...],"text":"..."}`. `ok:false` carries compile
-/// diagnostics or E3038 (no website declaration).
+/// diagnostics or E3038 (nothing buildable for the target — no
+/// `website` and no `app`, P-034).
 ///
 /// # Safety
 /// See [`kinn_check`].
@@ -435,8 +453,14 @@ pub unsafe extern "C" fn kinn_build_web(src_ptr: *const u8, src_len: usize, entr
                         }
                     }
                     None => {
+                        // P-034: console program — the honest positioned
+                        // E3038 guard, attributed to the entry file so
+                        // Studio's Problems panel can jump there.
                         let mut ds = diags.clone();
-                        ds.push(no_site_diagnostic());
+                        ds.push(
+                            kinc::backend::no_buildable_declaration("web")
+                                .in_file(entry.clone()),
+                        );
                         build_result_json(false, None, &[], &ds, &sources, mode)
                     }
                 },
@@ -475,10 +499,14 @@ pub unsafe extern "C" fn kinn_build_android(src_ptr: *const u8, src_len: usize, 
                 None => {
                     let mut ds = diags.clone();
                     // E3070 (C.9): an app program never reaches android
-                    // generation; console programs keep E3038.
+                    // generation; console programs keep E3038 (P-034:
+                    // android needs a `website` — apps are web-only).
                     match kinc::backend::android_gate(None, c.app.as_ref()) {
                         Err(d) => ds.push(d),
-                        Ok(()) => ds.push(no_site_diagnostic()),
+                        Ok(()) => ds.push(
+                            kinc::backend::no_buildable_declaration("android")
+                                .in_file(entry.clone()),
+                        ),
                     }
                     build_result_json(false, None, &[], &ds, &sources, mode)
                 }
@@ -542,8 +570,27 @@ mod tests {
     const HELLO: &str = "*mode = S;\nfunc main() { print(\"hi\"); }";
 
     #[test]
-    fn version_encodes_0_3_0() {
-        assert_eq!(kinn_version(), 0x00_03_00_00);
+    fn version_is_derived_from_the_single_source_constant() {
+        // P-035: kinc::VERSION is the single source of truth; the u32
+        // and the string export must both derive from it.
+        assert_eq!(kinc::VERSION, "0.4.0-dev");
+        assert_eq!(kinn_version(), 0x00_04_00_00);
+    }
+
+    #[test]
+    fn version_string_reports_the_full_constant() {
+        // The string export carries the pre-release tag the u32
+        // cannot; every banner must print this exact string.
+        let ptr = unsafe { kinn_version_string() };
+        let json = unsafe {
+            let len = u32::from_le_bytes([*ptr, *ptr.add(1), *ptr.add(2), *ptr.add(3)]) as usize;
+            let out = String::from_utf8_lossy(std::slice::from_raw_parts(ptr.add(LEN_PREFIX), len))
+                .into_owned();
+            kinn_free(ptr, LEN_PREFIX + len);
+            out
+        };
+        assert_eq!(json, json_str(kinc::VERSION));
+        assert_eq!(json, "\"0.4.0-dev\"");
     }
 
     #[test]
@@ -707,11 +754,48 @@ website "MyWebsite" {
     }
 
     #[test]
-    fn build_without_a_website_reports_e3038() {
+    fn build_web_without_a_buildable_declaration_reports_e3038() {
+        // P-034: a console program gets the honest positioned guard —
+        // coded E3038, naming both buildable declarations (the wording
+        // predated `app` builds), attributed to the entry file, with
+        // the position every host renders. Never a leaked parser token.
         let json = build_web_json("main.kin", "func main() { print(1); }");
         assert!(json.contains("\"ok\":false"), "{}", json);
         assert!(json.contains("E3038"), "{}", json);
+        assert!(json.contains("build web requires a `website` or `app` declaration"), "{}", json);
         assert!(json.contains("\"pages\":0"), "{}", json);
+        // file attribution: the diagnostic names the entry file so
+        // Studio's Problems panel can jump there (pre-P-034 it was "").
+        let d_start = json.find("\"diagnostics\":[").expect("diagnostics present");
+        let slice = &json[d_start..];
+        assert!(slice.contains("\"file\":\"main.kin\""), "{}", slice);
+        assert!(slice.contains("\"line\":1"), "{}", slice);
+        assert!(slice.contains("\"col\":1"), "{}", slice);
+        // no files are generated on the failure path
+        assert!(json.contains("\"files\":[]"), "{}", json);
+    }
+
+    #[test]
+    fn build_web_on_an_app_program_builds_the_dynamic_dist() {
+        // P-034 regression: the guard is console-only — an `app`
+        // program builds for real through the same FFI entry point.
+        let json = build_web_json("app.kin", APP_SRC);
+        assert!(json.contains("\"ok\":true"), "{}", json);
+        assert!(json.contains("index.html"), "{}", json);
+        assert!(json.contains("app.js"), "{}", json);
+        assert!(json.contains("kinnrt.js"), "{}", json);
+        assert!(!json.contains("E3038"), "{}", json);
+    }
+
+    #[test]
+    fn build_android_on_a_console_program_keeps_the_website_guard() {
+        // Android builds `website` programs only (apps are E3070), so
+        // the console guard must not advertise `app` for that target.
+        let json = build_android_json("main.kin", "func main() { print(1); }");
+        assert!(json.contains("\"ok\":false"), "{}", json);
+        assert!(json.contains("E3038"), "{}", json);
+        assert!(json.contains("build android requires a `website` declaration"), "{}", json);
+        assert!(json.contains("\"file\":\"main.kin\""), "{}", json);
     }
 
     const APP_SRC: &str = r#"app "A" {

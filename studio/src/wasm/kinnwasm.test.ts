@@ -31,8 +31,10 @@ describe.skipIf(!hasWasm)('KinnBackend against the real kinn.wasm', () => {
     { name: 'main.kin', content: '*mode = S;\nfunc main() { print("hi"); }' },
   ];
 
-  it('reports its version', () => {
-    expect(backend.version()).toBe('0.3.0');
+  it('reports its version (single source of truth, P-035)', () => {
+    // The same kinc::VERSION constant the `kinn` CLI prints — the
+    // compile banners must never disagree with `kinn version` again.
+    expect(backend.version()).toBe('0.4.0-dev');
   });
 
   it('checks a valid program', () => {
@@ -145,10 +147,21 @@ website "Studio Site" {
     expect(result.files.some((f) => f.path.endsWith('AndroidManifest.xml'))).toBe(true);
   });
 
-  it('reports E3038 when the project has no website', () => {
+  it('reports the honest E3038 guard when nothing is buildable (P-034)', () => {
     const result = backend.buildWeb('main.kin', [{ name: 'main.kin', content: 'func main() { print(1); }' }]);
     expect(result.ok).toBe(false);
-    expect(result.diagnostics.some((d) => d.code === 'E3038')).toBe(true);
+    const e = result.diagnostics.find((d) => d.code === 'E3038');
+    expect(e).toBeDefined();
+    // the guard names both buildable declarations (the wording predated
+    // `app` builds) and is attributed + positioned like E3070
+    expect(e!.message).toBe('build web requires a `website` or `app` declaration');
+    expect(e!.file).toBe('main.kin');
+    expect(e!.line).toBe(1);
+    expect(e!.col).toBe(1);
+    expect(e!.severity).toBe('error');
+    // nothing is generated on the failure path
+    expect(result.files).toEqual([]);
+    expect(result.pages).toBe(0);
   });
 });
 

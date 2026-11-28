@@ -159,6 +159,33 @@ pub extern "system" fn Java_dev_kinn_studio_KinnBridge_nVersion(
     kinn_ffi::kinn_version() as jint
 }
 
+/// The full compiler version string (P-035 single source of truth,
+/// e.g. "0.4.0-dev") — the same constant the `kinn` CLI prints. The
+/// numeric `nVersion` keeps working for old callers but cannot carry
+/// the pre-release tag; new code prefers this export.
+#[no_mangle]
+pub extern "system" fn Java_dev_kinn_studio_KinnBridge_nVersionString<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    // Read the length-prefixed buffer from the FFI, free it, and hand
+    // Kotlin the unquoted string (the payload is a JSON string).
+    let version = unsafe {
+        let ptr = kinn_ffi::kinn_version_string();
+        if ptr.is_null() {
+            "0.0.0".to_string()
+        } else {
+            let len =
+                u32::from_le_bytes([*ptr, *ptr.add(1), *ptr.add(2), *ptr.add(3)]) as usize;
+            let bytes = std::slice::from_raw_parts(ptr.add(4), len);
+            let json = String::from_utf8_lossy(bytes).into_owned();
+            kinn_ffi::kinn_free(ptr, len + 4);
+            json.trim_matches('"').to_string()
+        }
+    };
+    java_string(&mut env, &version)
+}
+
 #[no_mangle]
 pub extern "system" fn Java_dev_kinn_studio_KinnBridge_nCheck<'local>(
     mut env: JNIEnv<'local>,

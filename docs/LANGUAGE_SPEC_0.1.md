@@ -369,7 +369,7 @@ element     := "title" STRING | "heading" STRING | "text" STRING
 | E3035 | checker | button/link label empty |
 | E3036 | checker | image source empty |
 | E3037 | checker | website declared in a non-entry file |
-| E3038 | checker/FFI | build target used on a program without a website |
+| E3038 | checker/FFI/CLI | build target used on a program without a buildable declaration (web: no `website` and no `app`; android: no `website` — apps are E3070). P-034: one shared constructor, positioned 1:1 with a hint like E3070 |
 | W3035 | checker | page never linked from another page |
 | W3036 | checker | duplicate `title` element (first wins) |
 | W3037 | checker | empty `heading`/`text` content |

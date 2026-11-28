@@ -28,6 +28,7 @@ release that fixed them. This registry is the source for GitHub issues.
 | P-026 | studio-web | Studio VFS and `.kinnproj` v1 are flat (name regex forbids `/`); the compiler/CLI accept subdirectory imports | 0.4 multi-folder projects (pages/, components/) cannot be edited in Studio yet | use flat imports (`components_nav.kin`) or the CLI; Vfs v2 scheduled 0.4.0 S10 |
 | P-027 | studio-web | Preview has no runtime error/console forwarding and the CLI prints the no-website guard as a plain message while FFI emits code E3038 | runtime bugs invisible in Studio preview; diagnostic asymmetry across hosts | runtime error envelope + console forwarding designed in 0.4.0 (C.7/C.8 of DYNAMIC_WEB_ARCHITECTURE.md); E3038 alignment in S11 |
 | P-030 | language/checker | **S3 is complete (2026-11-23, slice 5)**: every B.11 app semantic rule is implemented and frozen by tests — scope resolution, binding typing, `field`/`input bind` targets, `param()` (E3058), assignment rules (E3043/W3041), the param/store/B.10 builtins (E3066), component instantiation validation (E3040/E3041), the handler subset (E3045/E3046, W3040), computed cycles (E3044, with dependency-order typing), component recursion/depth (E3053/E3054), store keys (E3059), field kind matching (E3061), animations (E3047–E3050), `each` keys (W3042/W3043), unused state fields (W3044) and the beginner note N3040. **E3060 is registered but never fires**: the 0.4.0 state model (scalars/arrays-of-scalars only) makes every declared state field persistable — it becomes checkable with the structs/records decision (D2). **The only remaining app work is S4** (AppModel lowering + E3070), tracked by the roadmap, not by this registry | nothing: the S3 semantic surface is checked; dynamic builds remain S4+ work, reported honestly by the CLI | recorded honestly in LANGUAGE_SPEC §C2 slice-5 rulings; **param/store names recognized; context-restricted invocation enforced at S6** |
+| P-036 | studio-next | **Identified 2026-11-29 (owner report on device; root cause verified in jsdom)**: the NEXT editor's caret-following (`ensureCaretVisible`) also runs on scroll-adjacent events (`touchend`, `selectionchange`), so every touch pan that scrolls the caret line off-screen is UNDONE at gesture end — the view snaps back to the caret. A 30–50-line file effectively "holds" only ~one viewport of lines (~23 at default settings) and scrolling down "pulls back up" (both owner symptoms, one root cause) | the editor is read-hostile beyond one viewport from the caret on touch devices; desktop (wheel) unaffected | tap the line you want to read (the caret moves there and the view follows); the find bar jumps and scrolls deliberately |
 
 ## Verification debts
 
@@ -131,4 +132,133 @@ via the GitHub contents API after push.
 | F-023 | 0.4.0 | **Found by S7 (2026-11-28), fixed in-tree**: `kinn build --target web` printed "(N pages, MPA)" for SPA apps — the banner hardcoded the mode while the dist had switched to one document. **Fixed**: the banner reports `SPA`/`MPA` from the app model (cli test asserts both spellings) |
 | F-024 | 0.4.0 | **Found by S8 (2026-11-28), fixed in-tree**: the generated animation shorthand dropped the KEYFRAMES NAME (`animation: 200ms ease-out both` — nothing animated) and emitted the delay as `10msms` (double unit). Both were string-formatting bugs in `trigger_rules`; tests now assert the exact shorthand `animation: kinn-<name>-in <dur>ms [<delay>ms] <easing> …` |
 | F-025 | 0.4.0 | **Found by S7 (2026-11-28), fixed in-tree**: the deterministic minifier tokenized `...` as three dots, so the emitter treated the identifier after a spread as a PROPERTY (`.s` member access) and skipped its rename — `[...s].length` crashed at runtime with `s is not defined`. **Fixed**: `...` is one punct token (`k_len`'s `[...s]` is the only spread today; the differential corpus executes the regenerated artifact and caught it immediately) |
+| F-026 | 0.4.0 | **P-034 (owner-found on device, 2026-11-29)**: the build guard for programs with nothing to build was host-local, uncoded in the CLI and stale in the FFI (the E3038 wording predated S6 `app` builds, and the diagnostic carried no file so Studio could not attribute it). **Fixed**: one shared constructor `kinc::backend::no_buildable_declaration(target)` — E3038, positioned 1:1 (E3070 pattern), target-aware (web: "build web requires a `website` or `app` declaration"; android: `website` only, apps stay E3070) — rendered by the CLI through the standard diagnostic renderer and by the FFI with entry-file attribution; the app-section E2001 (the confusing message the owner quoted — the statement-habit `;` at section level) now carries the removal hint. +9 Rust tests (workspace 515), 2 Studio tests rewritten; 0.3 website dist byte-identical; kinnrt.js untouched |
+| F-027 | 0.4.0 | **P-035 (owner-found on device, 2026-11-29)**: the wasm/FFI compile banner reported "kinn 0.3.0" while the language is 0.4.0-dev — two hardcoded version sources (the CLI const and the FFI u32), and the u32 cannot carry a pre-release tag at all. **Fixed**: `kinc::VERSION = "0.4.0-dev"` is the single source of truth; the CLI constant references it, `kinn_version()` derives its u32 from it, the new `kinn_version_string()` FFI export carries the full string, the Studio wasm bridge prefers the string export (numeric fallback for older cached wasm) and the Android bridge gains `nVersionString` (JNI, with numeric fallback). Workspace Cargo version bumped to 0.4.0-dev; every test freezing "0.3.0" updated (CLI, wasm) |
 | P-033 | 0.4.0 | **S7+S8 delivery (2026-11-28) — the router/animation split and its budget campaign**. The directive asked for "Router implementation in kinnrt.js" and "kinnrt.js still ≤ 16 KB"; after S6 Phase C the artifact sat at 16,370 B (14 B slack), so a full router could not fit. The honest resolution: kinnrt.js keeps the ROUTER CORE (route matching on manifest-compiled regexes, `param()` at K.h[23], `K.route`/`K.match`, the page swap shared with the MPA mount) while the document-specific URL adapter (history/hash writes, base recovery, popstate/hashchange, sessionStorage route save/restore, the click interceptor, title/aria truthing) is GENERATED into app.js behind K.onurl/K.onboot/K.onpage — the same per-app-code pattern as bindings/handlers. Paid for by: the store hydration layer moving to S9 (nothing could write `kinn:store:` keys; the manifest key stays), `same()` merging into identical `k_eq`, `k_len` → `[...s].length`, `K.out` → console.log, MPA-mount/showPage dedup, `;}` elimination + optional catch bindings in the minifier, `K.version` retiring. Result: **16,307 B (77 slack)**. Recorded deviations from the directive sketch: relative route paths ("item/:id", frozen S2 grammar), `open <Page>` navigates the canonical route with `:segs` → "" (values arrive with S9's navigate()), history mode assumes root-served or the base-recovery scan (hash mode is the portable fallback), Mode A `card { transform { … } }` syntax is not in the grammar (3D arrives via keyframe props; a resting pose = `to { rotate_y 25deg }` with fill-mode both), and the predefined set stays the nine S6 Phase C names |
+
+## P-034 (resolved 2026-11-29) — the build-web guard for programs with nothing to build
+
+**Symptom (owner, testing on device in Studio NEXT).** Building a
+program that declares neither `website` nor `app` for the web target
+was reported as a confusing E2001 ("expected an app section … but
+found `;`") "pointing at an arbitrary token".
+
+**Verified behavior on develop (a335c76) — the forensics.**
+- CLI: an honest but *uncoded, unpositioned* plain message ("error:
+  `X` declares no `website` and no `app`; the web target builds
+  website or app declarations") — no stable code, no `-->` position,
+  and out of line with every compile diagnostic.
+- FFI (wasm for Studio NEXT/classic, JNI for the Android app): E3038
+  with a *stale* message — "this program declares no `website`; build
+  targets generate website declarations" — written before S6 made
+  `app` programs buildable — and an *empty* `file` field, so Studio's
+  Problems panel could not attribute or jump to it and the terminal
+  rendered `[<empty>:1:1]`. P-027 had already registered this
+  CLI/FFI asymmetry for the S11 pass; the owner's testing pulled it
+  forward.
+- The quoted E2001 is real but is the **app-grammar parse error for a
+  `;` at app-section level** (the statement habit — `state { … };`):
+  verified repro `app "X" { ; }` → "expected an app section
+  (navigation, …, component) but found `;`". A pure console program
+  cannot produce it on develop (it parses cleanly and reaches the
+  guard — verified through both the CLI and `kinn_build_web`), so the
+  on-device report is consistent with either a stale APK-bundled wasm
+  or exactly that `;`-after-section shape. Both ends are now closed.
+
+**Fix.** One shared constructor `kinc::backend::no_buildable_declaration(target)`
+(P-034): E3038, positioned at 1:1 with a hint (the E3070 pattern),
+target-aware — web: **"build web requires a `website` or `app`
+declaration"** (the directive's exact wording); android: "build
+android requires a `website` declaration" (apps stay E3070). The CLI
+renders it through the standard diagnostic renderer (code, `-->`,
+caret, hint) and exits 1 **before any backend runs** (no files, not
+even the out dir). The FFI pushes the same diagnostic with
+entry-file attribution, so Studio NEXT/classic and the Android bridge
+show the identical guard and the Problems panel can jump to the file.
+The app-section E2001 (the message the owner quoted) keeps firing for
+the real syntax error but now carries the hint "app sections are not
+statements — they are not separated by `;`; remove the semicolon"
+when the offending token is `;`.
+
+**Tests.** +9 Rust (3 backend-guard unit tests incl. the E3070
+position convention, 2 parser tests for the `;` hint and its
+non-`;` negative, a rewritten CLI console→web test asserting
+code/message/position/hint/no-files/no-E2001, a new CLI
+console→android guard test, an FFI console→web test asserting the
+message + file/line/col + zero files, an FFI app→builds test, an FFI
+console→android test) — workspace 515 green; 2 Studio wasm tests
+rewritten (version, E3038 guard) — 191 green against the real wasm.
+0.3 website dist rebuilt byte-identical (SHA256-equal);
+`kinnrt.js` untouched (16,307 B).
+
+## P-035 (resolved 2026-11-29) — version metadata: one source of truth
+
+**Symptom (owner, on device).** The Studio NEXT compile banner said
+"compiling X (kinn 0.3.0, wasm)…" while the Studio header says
+0.4.0-next and the language is 0.4.0-dev; the CLI also printed
+"kinn 0.3.0".
+
+**Root cause.** Two hardcoded version sources — `const VERSION` in
+the `kinn` binary and `0x00_03_00_00` in `kinn_ffi::kinn_version` —
+plus a structural limit: the u32 encoding (`0x00_MM_mm_pp`) cannot
+carry a pre-release tag, so even a correctly bumped u32 would report
+"0.4.0" without the "-dev" and the two hosts could never fully agree.
+
+**Fix.** `kinc::VERSION = "0.4.0-dev"` is the single source of truth
+(the directive's ruling: the reported version must match the CLI's
+version constant, and that constant is bumped). The CLI's `VERSION`
+now references it (`kinn version` → "kinn 0.4.0-dev");
+`kinn_version()` derives its u32 from the constant's leading
+`major.minor.patch`; the new `kinn_version_string()` FFI export
+carries the full string (pre-release tag included) in the standard
+result protocol; the Studio wasm bridge prefers the string export
+with a numeric fallback for older cached wasm builds; the Android
+bridge gains the `nVersionString` JNI export (Kotlin keeps the
+numeric fallback). The workspace Cargo version moved to 0.4.0-dev so
+packaging metadata stops disagreeing too (the linux/windows/DEB
+artifact names are the pre-registered P-024 and stay untouched).
+
+**Tests.** Every test freezing "0.3.0" updated: the CLI version
+golden, the FFI u32 assertion (now also asserting the derivation
+against `kinc::VERSION`), a new FFI string-export test, and the
+Studio wasm version test (now '0.4.0-dev' — only satisfiable through
+the string export, since the numeric decode cannot produce the
+suffix). Workspace 515 Rust + 191 Studio green.
+
+## P-036 (open — identified and root-caused 2026-11-29) — the NEXT editor fights touch scrolling
+
+**Symptom (owner, on device, Android).** "A 50-line or 30-line file
+stops at ~23 lines — the editor only holds 23 lines" and "when I
+scroll down and down, it pulls me back up."
+
+**Root cause (verified in jsdom with mocked scroller geometry).**
+`CodeEditor.updateCursor()` runs not only when the selection changes
+but also after `touchend` (a fallback listener for the Ln/Col
+indicator) and after `selectionchange` (which Android WebViews can
+fire around scroll-driven caret-rect invalidation). It unconditionally
+calls `ensureCaretVisible(caretLine)`, which scrolls the single
+scroller back whenever the caret line is out of view. Every touch pan
+that scrolls the caret off-screen is therefore **undone at gesture
+end**: empirically, scrolling to 780 px and dispatching `touchend`
+resets `scrollTop` to the caret line; scrolling to 600 px and
+dispatching `selectionchange` resets it to 590 px (the caret line's
+top). The user can never read more than ~one viewport past the caret,
+which is exactly why a 30–50-line file "holds only ~23 lines" at
+default settings (13 px font → 20 px lines → ~23 lines in a phone
+editor pane). Both owner symptoms are one bug. The 0.4.1 browser E2E
+passed because desktop wheel scrolling fires neither `touchend` nor
+`selectionchange` — the gap is untestable without touch events.
+
+**Proposed fix (not yet applied — this push is scoped to P-034/P-035
+per the architect directive).** Make caret-following
+selection-driven: run `ensureCaretVisible` only when the selection
+actually changed since the last update (typing, taps, selection
+handles, gotoLine/find), while `touchend`/`selectionchange` keep
+updating only the Ln/Col indicator and the active-line highlight.
+A regression test is straightforward with the same mocked-geometry
+harness used for the verification above (scroll, `touchend`, assert
+`scrollTop` is preserved).
+
+**Workaround today.** Tap the line you want to read (the caret moves
+there and the view follows), or use the find bar (jumpToMatch scrolls
+deliberately).

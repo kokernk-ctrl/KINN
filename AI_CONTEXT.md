@@ -82,12 +82,16 @@ backwards compatibility is tested, including contextual keywords).
   permissions. Providers: local Gradle (honest degradation, P-018),
   remote CI (real APK: export → gradle assembleDebug → apksigner
   verify → artifact), export.
-- **CLI `kinn` 0.3.0**: `run`, `check`, `build --target web|android
+- **CLI `kinn` 0.4.0-dev**: `run`, `check`, `build --target web|android
   [--out]`, `targets`, `tokens`, `ast`, `kir`, `version`;
   `kinn.toml` manifests (strict minimal parser, ADR-0022). Site-only
-  programs give run guidance instead of fake execution.
+  programs give run guidance instead of fake execution. The version
+  constant is `kinc::VERSION` — the single source of truth the wasm
+  banner and the Android bridge also report (P-035).
 - **kinn-ffi**: adds `kinn_build_web`/`kinn_build_android` (same JSON
-  shape, E3038 for site-less programs); wasm rebuilt; panic-safe.
+  shape) and `kinn_version_string`; programs with nothing to build get
+  the shared positioned E3038 guard from `kinc::backend` (P-034);
+  wasm rebuilt; panic-safe.
 - **KINN Studio web 0.3.0**: Build Web button, `build`/`preview`
   terminal commands, preview panel (sandboxed iframe, inlined CSS/JS,
   postMessage navigation, page selector), Download .zip (store-only
@@ -127,12 +131,12 @@ backwards compatibility is tested, including contextual keywords).
   real APK on the runner, verifies signature + zero permissions,
   uploads artifact), Windows/Linux packaging unchanged.
 
-Test totals: **457 Rust tests** (329 kinc unit incl. app grammar,
+Test totals: **515 Rust tests** (341 kinc unit incl. app grammar,
 const, website, the full app semantic surface, the AppModel lowering
-suite; 30
-pipeline, 5 kinn-android, 49 CLI incl. 5 manifest, 17 ffi) and **142 Studio vitest
-tests** (19 real-wasm incl. build targets and the NEXT terminal
-engine; 58 belong to Studio NEXT; 0.4.0 adds the Android host-bridge
+suite and the shared build-guard constructor; 30
+pipeline, 5 kinn-android, 52 CLI incl. 5 manifest, 20 ffi) and **191 Studio vitest
+tests** (real-wasm incl. build targets, the version single-source and
+the E3038 guard; 58 belong to Studio NEXT; 0.4.0 adds the Android host-bridge
 suite, a spec-fake IndexedDB persistence regression suite, and a
 preview-navigator selector regression). Examples carry `// expect:`
 blocks; error examples declare codes; `examples/web/site.kin` is the

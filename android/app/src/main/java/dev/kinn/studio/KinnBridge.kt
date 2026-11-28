@@ -29,6 +29,13 @@ object KinnBridge {
     external fun nVersion(): Int
 
     /**
+     * The full compiler version string (single source of truth with the
+     * `kinn` CLI and the wasm banner, e.g. "0.4.0-dev"). The numeric
+     * [nVersion] cannot carry the pre-release tag — prefer this one.
+     */
+    external fun nVersionString(): String
+
+    /**
      * Compile `src` (entry file named `entry`) with the project files
      * `paths`/`contents` as importable modules. Returns the FFI JSON:
      * `{"ok":bool,"mode":"S","diagnostics":[...]}`.
@@ -75,10 +82,16 @@ object KinnBridge {
         contents: Array<String>,
     ): String
 
-    /** Version as "0.2.0", or null when the backend is unavailable. */
+    /** Version as "0.4.0-dev", or null when the backend is unavailable. */
     fun version(): String? {
         if (!available) return null
-        val v = nVersion()
-        return "%d.%d.%d".format((v ushr 24) and 0xff, (v ushr 16) and 0xff, (v ushr 8) and 0xff)
+        return try {
+            nVersionString()
+        } catch (_: UnsatisfiedLinkError) {
+            // Native library older than the string export: fall back to
+            // the numeric form (no pre-release tag).
+            val v = nVersion()
+            "%d.%d.%d".format((v ushr 24) and 0xff, (v ushr 16) and 0xff, (v ushr 8) and 0xff)
+        }
     }
 }

@@ -29,7 +29,11 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const VERSION: &str = "0.3.0";
+/// The toolchain version. Single source of truth (P-035): defined as
+/// [`kinc::VERSION`] so the wasm/FFI banner (KINN Studio NEXT/classic)
+/// and the Android bridge report the identical string — `kinn version`
+/// and every compile banner must always agree.
+const VERSION: &str = kinc::VERSION;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -416,11 +420,12 @@ fn build_command(args: &[String]) -> ExitCode {
             );
             return ExitCode::SUCCESS;
         }
-        eprintln!(
-            "error: `{}` declares no `website` and no `app`; the {} target builds website or app declarations",
-            file, target
-        );
-        eprintln!("  see docs/BACKEND_WEB.md for the web module syntax");
+        // P-034: nothing to build. Honest positioned guard (E3038,
+        // E3070 pattern) rendered like any compile diagnostic — never
+        // a bare message and never a leaked parser token. No files are
+        // generated: the gate runs before any backend sees the model.
+        let guard = kinc::backend::no_buildable_declaration(&target).in_file(file.clone());
+        eprint!("{}", render_diags(&[guard], Some(&compiled), src.as_str(), &file));
         return ExitCode::from(1);
     }
 

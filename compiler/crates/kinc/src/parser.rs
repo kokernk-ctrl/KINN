@@ -726,6 +726,20 @@ impl Parser {
                         t.col,
                         t.len().max(1),
                     );
+                    // P-034: a `;` at section level is the classic
+                    // statement habit leaking into the app grammar —
+                    // sections are whitespace-separated, not
+                    // `;`-terminated. Without the hint the E2001 reads
+                    // as "the compiler is parsing my program as an app"
+                    // and points at an arbitrary token.
+                    if !self.gave_up && matches!(other, TokKind::Semi) {
+                        if let Some(d) = self.diags.last_mut() {
+                            d.hint = Some(
+                                "app sections are not statements — they are not separated by `;`; remove the semicolon"
+                                    .into(),
+                            );
+                        }
+                    }
                     return Err(());
                 }
             };
@@ -3698,6 +3712,37 @@ mod tests {
         assert_eq!(a.navigation, None); // default = mpa
         let diags = parse_err("app \"D\" { navigation single }");
         assert!(diags.iter().any(|d| d.code == "E2001" && d.message.contains("mpa")), "{:?}", diags);
+    }
+
+    #[test]
+    fn app_section_semicolon_gets_the_removal_hint() {
+        // P-034: the statement habit (`state { ... };`) leaks a `;` to
+        // section level. The E2001 stays (it is a real syntax error)
+        // but now carries the hint that sections are not statements —
+        // the pre-hint message read as "the compiler is parsing my
+        // program as an app" and pointed at an arbitrary token.
+        let diags = parse_err("app \"D\" { state { n: int = 0 } ; page Home { text \"x\" } }");
+        let d = diags
+            .iter()
+            .find(|d| d.code == "E2001" && d.message.contains("expected an app section"))
+            .expect("the app-section E2001 fires");
+        let hint = d.hint.as_deref().expect("the `;` case carries the hint");
+        assert!(hint.contains("not statements"), "{}", hint);
+        assert!(hint.contains("remove the semicolon"), "{}", hint);
+        // The message itself still names the found token honestly.
+        assert!(d.message.contains("but found `;`"), "{}", d.message);
+    }
+
+    #[test]
+    fn app_section_non_semi_tokens_have_no_removal_hint() {
+        // The hint is specific to the `;` habit; other unexpected
+        // tokens keep the plain section list.
+        let diags = parse_err("app \"D\" { 42 page Home { text \"x\" } }");
+        let d = diags
+            .iter()
+            .find(|d| d.code == "E2001" && d.message.contains("expected an app section"))
+            .expect("the app-section E2001 fires");
+        assert!(d.hint.is_none(), "no hint outside the `;` case: {:?}", d);
     }
 
     #[test]

@@ -8,6 +8,18 @@
 //! product). Backend generators turn models into real artifacts (web,
 //! android).
 
+/// The Kin toolchain version every host reports (P-035 single source
+/// of truth): the `kinn` CLI's `version` command, the wasm/FFI banner
+/// in KINN Studio (NEXT and classic) and the Android bridge all print
+/// this exact string. Bump it here and every host follows — no host
+/// may hardcode its own copy.
+///
+/// `0.4.0-dev` — the 0.4.0 dynamic-web cycle (S1–S8 landed, S9–S11
+/// open). The `-dev` suffix is part of the string; the numeric FFI
+/// encoding (`kinn_ffi::kinn_version`) derives its major/minor/patch
+/// bytes from the leading `major.minor.patch` of this constant.
+pub const VERSION: &str = "0.4.0-dev";
+
 pub mod appmodel;
 pub mod ast;
 pub mod backend;

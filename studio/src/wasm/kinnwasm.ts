@@ -66,6 +66,10 @@ interface WasmExports {
   kinn_build_web(srcPtr: number, srcLen: number, entryPtr: number, entryLen: number): number;
   kinn_build_android(srcPtr: number, srcLen: number, entryPtr: number, entryLen: number): number;
   kinn_version(): number;
+  /** P-035: full version string (JSON-quoted, result protocol). Optional at
+   *  runtime so an older cached kinn.wasm still loads — version() falls
+   *  back to the numeric encoding. */
+  kinn_version_string?: () => number;
 }
 
 const LEN_PREFIX = 4;
@@ -113,11 +117,23 @@ export class KinnBackend {
     return this.exports !== null;
   }
 
-  /** Backend version as "0.2.0" style, or null when not loaded. */
+  /**
+   * Backend version — the exact `kinc::VERSION` constant the `kinn` CLI
+   * prints (single source of truth, P-035; e.g. "0.4.0-dev"), or null
+   * when not loaded. Prefers the string export, which carries the
+   * pre-release tag; falls back to the numeric 0x00_MM_mm_pp decoding
+   * for wasm builds older than that export.
+   */
   version(): string | null {
-    if (!this.exports) return null;
-    // Encoding (see kinn-ffi): 0x00_MM_mm_pp — major, minor, patch bytes.
-    const v = this.exports.kinn_version();
+    const exps = this.exports;
+    if (!exps) return null;
+    const str = exps.kinn_version_string;
+    if (typeof str === 'function') {
+      // The payload is a JSON-quoted string ("0.4.0-dev").
+      const raw = this.readResult(str.call(exps));
+      return raw.length >= 2 && raw.startsWith('"') ? raw.slice(1, -1) : raw;
+    }
+    const v = exps.kinn_version();
     const major = (v >>> 24) & 0xff;
     const minor = (v >>> 16) & 0xff;
     const patch = (v >>> 8) & 0xff;

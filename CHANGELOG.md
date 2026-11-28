@@ -4,6 +4,62 @@ All notable changes to KINN are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow semantic versioning once there is a stable language surface.
 
+## [Unreleased] — 0.4.0 S7+S8 follow-up: honest errors + version metadata (P-034, P-035)
+
+Two owner-found inconsistencies from on-device testing (Android,
+Studio NEXT), fixed with their gates: everything green, the 0.3
+website dist byte-identical, `kinnrt.js` untouched (16,307 B).
+
+### Fixed — P-034: the build guard for programs with nothing to build
+
+- **One guard, every host.** `kinc::backend::no_buildable_declaration(target)`
+  replaces the CLI's uncoded plain message and the FFI's stale E3038
+  wording (which predated S6 `app` builds) with a single positioned
+  diagnostic in the E3070 pattern: web → **"build web requires a
+  `website` or `app` declaration"**; android → "build android requires
+  a `website` declaration" (apps stay E3070). The CLI renders it
+  through the standard diagnostic renderer (code, `-->`, caret, hint)
+  and exits 1 with **no files generated**; the wasm FFI (Studio
+  NEXT/classic) and the JNI bridge push the identical diagnostic,
+  now attributed to the entry file so the Problems panel can jump.
+- **The confusing E2001 quoted in the report.** A `;` at app-section
+  level (the statement habit — `state { … };`) is a real syntax error
+  and keeps E2001, but it now carries the hint "app sections are not
+  statements — they are not separated by `;`; remove the semicolon".
+  Forensics recorded in the registry: a pure console program never
+  produced E2001 on develop — it parsed cleanly and hit the guard.
+- Console → honest E3038, app → builds, website → builds are each
+  frozen by tests on the CLI and through the wasm FFI (+9 Rust tests,
+  workspace 515; 2 Studio tests rewritten, 191).
+
+### Fixed — P-035: one version, reported everywhere
+
+- **`kinc::VERSION = "0.4.0-dev"`** is the single source of truth.
+  The CLI constant references it (`kinn version` → "kinn 0.4.0-dev");
+  `kinn_version()` derives its `0x00_MM_mm_pp` u32 from it; the new
+  **`kinn_version_string()`** FFI export carries the full string
+  (the u32 cannot carry the `-dev` tag); the Studio wasm bridge
+  prefers the string export (numeric fallback for older cached
+  wasm); the Android bridge gains `nVersionString` (JNI, numeric
+  fallback). The compile banners in Studio NEXT now read
+  "kinn 0.4.0-dev", agreeing with the 0.4.0-dev language cycle.
+- The workspace Cargo version moved to 0.4.0-dev; every test that
+  froze "0.3.0" was updated in the same commit (CLI golden, FFI u32
+  assertion + a new string-export test, the Studio wasm version
+  test). P-024 (linux/windows artifact names) is unchanged and
+  stays scheduled for S11.
+
+### Identified — P-036 (open): the NEXT editor fights touch scrolling
+
+Owner-reported on device: a 30–50-line file "holds only ~23 lines"
+and scrolling down "pulls back up". Root cause verified in jsdom:
+`ensureCaretVisible` also runs on `touchend`/`selectionchange`, so
+every touch pan that scrolls the caret off-screen is undone at
+gesture end — both symptoms are one bug (~one viewport ≈ 23 lines at
+default settings). Registered in `docs/PROBLEM_REGISTRY.md` with the
+proposed selection-driven fix; not fixed in this push (scoped to
+P-034/P-035 per the directive).
+
 ## [Unreleased] — 0.4.0 S7+S8: SPA router + declared animations
 
 Client-side routing (S7) and the animation runtime completion (S8).
